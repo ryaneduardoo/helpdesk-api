@@ -23,7 +23,6 @@ public class ChamadoController {
         return ResponseEntity.ok().body(obj);
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'TECNICO')")
     @GetMapping
     public ResponseEntity<List<ChamadoDTO>> findAll(){
         List<ChamadoDTO> list = service.findAll();
@@ -37,14 +36,12 @@ public class ChamadoController {
         return ResponseEntity.created(uri).body(obj);
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'TECNICO')")
     @PutMapping(value = "/{id}")
     public ResponseEntity<ChamadoDTO> update(@PathVariable Long id, @Valid @RequestBody ChamadoDTO obj){
         obj = service.update(id, obj);
         return ResponseEntity.ok().body(obj);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping(value = "/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id){
         service.delete(id);

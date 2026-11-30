@@ -6,6 +6,10 @@ import com.ryan.helpdesk.repository.ChamadoRepository;
 import com.ryan.helpdesk.service.exceptions.DataIntegrityViolationException;
 import com.ryan.helpdesk.service.exceptions.ObjectNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -13,20 +17,32 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
-
 public class ChamadoService {
+
     @Autowired
     private ChamadoRepository repository;
 
     @Autowired
     private UsuarioService usuarioService;
 
-    public ChamadoDTO findById(Long id){
-        Chamado obj = repository.findById(id).orElseThrow(() -> new ObjectNotFoundException("Chamado não encontrado"));
+    public ChamadoDTO findById(Long id) {
+        Chamado obj = repository.findById(id)
+                .orElseThrow(() -> new ObjectNotFoundException("Chamado não encontrado! Id: " + id));
+
+        if (!isAdminOuTecnico() && !obj.getCliente().getEmail().equals(getEmailLogado())) {
+            throw new AccessDeniedException("Acesso negado! Você só pode visualizar seus próprios chamados.");
+        }
+
         return new ChamadoDTO(obj);
     }
 
     public ChamadoDTO create(ChamadoDTO dto) {
+        Usuario cliente = usuarioService.findByIdInterno(dto.getCliente());
+
+        if (!isAdminOuTecnico() && !cliente.getEmail().equals(getEmailLogado())) {
+            throw new AccessDeniedException("Acesso negado! Você só pode abrir chamados para o seu próprio usuário.");
+        }
+
         Chamado novoChamado = new Chamado();
         novoChamado.setTitulo(dto.getTitulo());
         novoChamado.setDescricao(dto.getDescricao());
@@ -39,8 +55,9 @@ public class ChamadoService {
         }
 
         novoChamado.setPrioridade(Prioridade.toEnum(dto.getPrioridade()));
-        novoChamado.setCliente(usuarioService.findById(dto.getCliente()));
-        Usuario tecnico = usuarioService.findById(dto.getTecnico());
+        novoChamado.setCliente(cliente);
+
+        Usuario tecnico = usuarioService.findByIdInterno(dto.getTecnico());
         if (!tecnico.getPerfis().contains(Perfil.TECNICO) && !tecnico.getPerfis().contains(Perfil.ADMIN)) {
             throw new DataIntegrityViolationException("O usuário informado não possui perfil de técnico!");
         }
@@ -51,13 +68,23 @@ public class ChamadoService {
         return new ChamadoDTO(chamadoSalvo);
     }
 
-    public List<ChamadoDTO> findAll(){
-        return repository.findAll().stream().map(obj -> new ChamadoDTO(obj)).collect(Collectors.toList());
+    public List<ChamadoDTO> findAll() {
+        List<Chamado> list;
+        if (isAdminOuTecnico()) {
+            list = repository.findAll();
+        } else {
+            list = repository.findByClienteEmail(getEmailLogado());
+        }
+        return list.stream().map(ChamadoDTO::new).collect(Collectors.toList());
     }
 
-    public ChamadoDTO update(Long id, ChamadoDTO obj){
-        Chamado entity = repository.findById(id).orElseThrow(() ->
-                new ObjectNotFoundException("Chamado não encontrado! Id: " + id));
+    public ChamadoDTO update(Long id, ChamadoDTO obj) {
+        Chamado entity = repository.findById(id)
+                .orElseThrow(() -> new ObjectNotFoundException("Chamado não encontrado! Id: " + id));
+
+        if (!isAdminOuTecnico() && !entity.getCliente().getEmail().equals(getEmailLogado())) {
+            throw new AccessDeniedException("Acesso negado! Você só pode atualizar seus próprios chamados.");
+        }
 
         entity.setTitulo(obj.getTitulo());
         entity.setDescricao(obj.getDescricao());
@@ -70,20 +97,34 @@ public class ChamadoService {
             entity.setDataFechamento(null);
         }
 
-        Usuario tecnico = usuarioService.findById(obj.getTecnico());
+        Usuario tecnico = usuarioService.findByIdInterno(obj.getTecnico());
         if (!tecnico.getPerfis().contains(Perfil.TECNICO) && !tecnico.getPerfis().contains(Perfil.ADMIN)) {
             throw new DataIntegrityViolationException("O usuário informado não possui perfil de técnico!");
         }
 
         entity.setTecnico(tecnico);
-        entity.setCliente(usuarioService.findById(obj.getCliente()));
+        entity.setCliente(usuarioService.findByIdInterno(obj.getCliente()));
 
         return new ChamadoDTO(repository.save(entity));
     }
 
-    public void delete(Long id){
+    public void delete(Long id) {
         findById(id);
         repository.deleteById(id);
     }
 
+    private String getEmailLogado() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth.getName();
+    }
+
+    private boolean isAdminOuTecnico() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        for (GrantedAuthority authority : auth.getAuthorities()) {
+            if (authority.getAuthority().equals("ROLE_ADMIN") || authority.getAuthority().equals("ROLE_TECNICO")) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
