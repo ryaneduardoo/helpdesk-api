@@ -82,28 +82,31 @@ public class ChamadoService {
         Chamado entity = repository.findById(id)
                 .orElseThrow(() -> new ObjectNotFoundException("Chamado não encontrado! Id: " + id));
 
-        if (!isAdminOuTecnico() && !entity.getCliente().getEmail().equals(getEmailLogado())) {
+        boolean isAdminOuTecnico = isAdminOuTecnico();
+
+        if (!isAdminOuTecnico && !entity.getCliente().getEmail().equals(getEmailLogado())) {
             throw new AccessDeniedException("Acesso negado! Você só pode atualizar seus próprios chamados.");
         }
 
         entity.setTitulo(obj.getTitulo());
         entity.setDescricao(obj.getDescricao());
-        entity.setStatus(Status.toEnum(obj.getStatus()));
-        entity.setPrioridade(Prioridade.toEnum(obj.getPrioridade()));
 
-        if (entity.getStatus().equals(Status.RESOLVIDO)) {
-            entity.setDataFechamento(LocalDateTime.now());
-        } else {
-            entity.setDataFechamento(null);
+        if (isAdminOuTecnico) {
+            entity.setStatus(Status.toEnum(obj.getStatus()));
+            entity.setPrioridade(Prioridade.toEnum(obj.getPrioridade()));
+
+            if (entity.getStatus().equals(Status.RESOLVIDO)) {
+                entity.setDataFechamento(LocalDateTime.now());
+            } else {
+                entity.setDataFechamento(null);
+            }
+
+            Usuario tecnico = usuarioService.findByIdInterno(obj.getTecnico());
+            if (!tecnico.getPerfis().contains(Perfil.TECNICO) && !tecnico.getPerfis().contains(Perfil.ADMIN)) {
+                throw new DataIntegrityViolationException("O usuário informado não possui perfil de técnico!");
+            }
+            entity.setTecnico(tecnico);
         }
-
-        Usuario tecnico = usuarioService.findByIdInterno(obj.getTecnico());
-        if (!tecnico.getPerfis().contains(Perfil.TECNICO) && !tecnico.getPerfis().contains(Perfil.ADMIN)) {
-            throw new DataIntegrityViolationException("O usuário informado não possui perfil de técnico!");
-        }
-
-        entity.setTecnico(tecnico);
-        entity.setCliente(usuarioService.findByIdInterno(obj.getCliente()));
 
         return new ChamadoDTO(repository.save(entity));
     }
